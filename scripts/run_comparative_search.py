@@ -275,6 +275,13 @@ class ComparativeSearchRunner:
                     cand_cfg = sample_random_candidate(rng)
                     hypo_text = f"Uniform random candidate #{it}"
 
+                elif arm == "sensible_defaults":
+                    cand_cfg = sample_random_candidate(rng)
+                    cand_cfg["lr"] = 1e-3
+                    cand_cfg["pos_encoding"] = "rotary"
+                    cand_cfg = sanitize_configuration(cand_cfg)
+                    hypo_text = f"Sensible defaults (lr=1e-3, RoPE, random rest) #{it}"
+
                 elif arm in ("tpe", "tpe_warm"):
                     trial = study.ask()
                     cand_cfg = sample_from_optuna(trial)
@@ -505,7 +512,7 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Run rigorous comparative architecture search.")
     parser.add_argument("--task", type=str, default="dyck", choices=["dyck", "fsm", "abs_position"])
-    parser.add_argument("--arm", type=str, default="random", choices=["random", "tpe", "tpe_warm", "evolutionary", "prior_sampler", "llm"])
+    parser.add_argument("--arm", type=str, default="random", choices=["random", "sensible_defaults", "tpe", "tpe_warm", "evolutionary", "prior_sampler", "llm"])
     parser.add_argument("--framing", type=str, default="named", choices=["named", "anonymized"])
     parser.add_argument("--feedback", type=str, default="real", choices=["real", "none", "shuffled"])
     parser.add_argument("--obfuscated", action="store_true")

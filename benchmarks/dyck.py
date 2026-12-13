@@ -219,8 +219,9 @@ def get_dyck_benchmark_splits(
     )
     
     # OOD
+    ood_seq_len = kwargs.get("ood_seq_len", seq_len)
     ood_data, ood_masks, _ = generate_dyck_k_samples(
-        num_samples=num_ood, seq_len=seq_len, vocab_size=vocab_size, k=k,
+        num_samples=num_ood, seq_len=ood_seq_len, vocab_size=vocab_size, k=k,
         min_depth=min_depth_ood, max_depth=max_depth_ood, p_bracket=p_bracket,
         seed=seed + 30000, existing_hashes=set()  # depth difference naturally partitions grammar
     )

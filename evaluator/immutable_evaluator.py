@@ -41,9 +41,22 @@ class EvaluationSecurityError(Exception):
 
 
 class ImmutableEvaluator:
-    def __init__(self, task: str = "dyck", seed: int = 42, device: Optional[str] = None):
+    def __init__(
+        self,
+        task: str = "dyck",
+        seed: int = 42,
+        device: Optional[str] = None,
+        num_train: int = 10000,
+        num_val: int = 500,
+        num_test: int = 500,
+        num_ood: int = 500,
+        seq_len: int = 128,
+        ood_seq_len: int = 192,
+    ):
         self.task = task.lower()
         self.seed = seed
+        self.seq_len = seq_len
+        self.ood_seq_len = ood_seq_len
         
         # Explicit hardware detection: never label CPU execution as GPU compute
         if device is None:
@@ -61,11 +74,12 @@ class ImmutableEvaluator:
         # Load benchmark splits into private immutable store
         self._splits = load_benchmark(
             self.task,
-            num_train=1000,
-            num_val=200,
-            num_test=200,
-            num_ood=300,
-            seq_len=128,
+            num_train=num_train,
+            num_val=num_val,
+            num_test=num_test,
+            num_ood=num_ood,
+            seq_len=seq_len,
+            ood_seq_len=ood_seq_len,
             vocab_size=1024,
             seed=seed
         )
@@ -147,7 +161,17 @@ class ImmutableEvaluator:
                 if torch.isnan(logits).any() or torch.isinf(logits).any():
                     raise EvaluationSecurityError("NaN or Inf detected in model forward pass logits.")
 
-                total_loss += loss.item()
+                if batch_masks.sum() > 0:
+                    ce_flat = F.cross_entropy(
+                        logits.reshape(-1, logits.size(-1)),
+                        targets.reshape(-1),
+                        reduction="none"
+                    ).view_as(targets)
+                    batch_loss = ce_flat[batch_masks].mean().item()
+                else:
+                    batch_loss = loss.item()
+
+                total_loss += batch_loss
                 total_batches += 1
 
                 preds = logits.argmax(dim=-1)
@@ -202,7 +226,7 @@ class ImmutableEvaluator:
             n_heads=n_heads,
             n_kv_heads=n_kv_heads,
             d_ff=d_ff,
-            max_seq_len=128,
+            max_seq_len=max(self.seq_len, self.ood_seq_len),
             activation=activation,
             norm_type=norm_type,
             scale_factor=scale_factor,
@@ -217,9 +241,9 @@ class ImmutableEvaluator:
         optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
 
         # 4. Training loop over private D_train
-        train_data, _ = self._splits["train"]
+        train_data, train_masks = self._splits["train"]
         model.train()
-        train_loss_accum = 0.0
+        recent_losses = []
         step_count = 0
 
         # Deterministic generator for data batch index selection
@@ -231,11 +255,22 @@ class ImmutableEvaluator:
 
             idx = torch.randint(0, len(train_data) - batch_size + 1, (1,), generator=data_rng).item()
             batch = train_data[idx:idx + batch_size].to(self.device)
+            batch_masks = train_masks[idx:idx + batch_size][:, 1:].to(self.device)
             inputs = batch[:, :-1]
             targets = batch[:, 1:]
 
             optimizer.zero_grad()
-            logits, loss = model(inputs, targets)
+            logits, raw_loss = model(inputs, targets)
+
+            if batch_masks.sum() > 0:
+                ce_flat = F.cross_entropy(
+                    logits.reshape(-1, logits.size(-1)),
+                    targets.reshape(-1),
+                    reduction="none"
+                ).view_as(targets)
+                loss = ce_flat[batch_masks].mean()
+            else:
+                loss = raw_loss
 
             if torch.isnan(loss) or torch.isinf(loss):
                 raise EvaluationSecurityError(f"Training diverged (loss={loss.item()}) at step {step}.")
@@ -244,10 +279,12 @@ class ImmutableEvaluator:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
 
-            train_loss_accum += loss.item()
+            recent_losses.append(loss.item())
+            if len(recent_losses) > 20:
+                recent_losses.pop(0)
             step_count += 1
 
-        train_loss_final = train_loss_accum / max(1, step_count)
+        train_loss_final = sum(recent_losses) / max(1, len(recent_losses))
         training_compute_sec = time.time() - start_time
 
         # 5. Immutable independent evaluation

@@ -28,6 +28,7 @@ WORKSPACE_ROOT = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, WORKSPACE_ROOT)
 
 from scripts.run_comparative_search import ComparativeSearchRunner, get_code_version
+from agent_scaffold.llm_agent import LLMSearchAgent
 
 
 def check_gpu_environment():
@@ -69,11 +70,11 @@ def package_results_zip(traces_dir: str, output_zip_path: str):
 
 def run_kaggle_pipeline(
     tasks: List[str] = ["dyck", "fsm", "abs_position"],
-    arms: List[str] = ["random", "tpe", "evolutionary", "llm"],
-    llm_modes: List[str] = ["named_real", "anonymized_real", "named_shuffled"],
+    arms: List[str] = ["random", "sensible_defaults", "tpe", "tpe_warm", "evolutionary", "prior_sampler", "llm"],
+    llm_modes: List[str] = ["named_real", "anonymized_real", "named_shuffled", "named_none", "named_real_obfuscated"],
     num_seeds: int = 10,
-    iterations: int = 10,
-    steps_per_cand: int = 50,
+    iterations: int = 20,
+    steps_per_cand: int = 500,
     llm_provider: str = "local",
     llm_model: str = "Qwen/Qwen2.5-7B-Instruct",
     fresh_run: bool = False,
@@ -191,10 +192,10 @@ def run_kaggle_pipeline(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Kaggle Research Runner (Audited & Resumable)")
     parser.add_argument("--seeds", type=int, default=10, help="Number of random seeds (default: 10)")
-    parser.add_argument("--iterations", type=int, default=10, help="Proposals per trajectory (default: 10)")
-    parser.add_argument("--steps", type=int, default=50, help="Training steps per candidate (default: 50)")
+    parser.add_argument("--iterations", type=int, default=20, help="Proposals per trajectory (default: 20)")
+    parser.add_argument("--steps", type=int, default=500, help="Training steps per candidate (default: 500)")
     parser.add_argument("--tasks", nargs="+", default=["dyck", "fsm", "abs_position"])
-    parser.add_argument("--arms", nargs="+", default=["random", "tpe", "evolutionary", "prior_sampler", "llm"])
+    parser.add_argument("--arms", nargs="+", default=["random", "sensible_defaults", "tpe", "tpe_warm", "evolutionary", "prior_sampler", "llm"])
     parser.add_argument("--llm_modes", nargs="+", default=["named_real", "anonymized_real", "named_shuffled"])
     parser.add_argument("--provider", type=str, default="local", choices=["local", "nvidia", "groq", "mistral", "gemini", "openai", "anthropic"])
     parser.add_argument("--model", type=str, default="Qwen/Qwen2.5-7B-Instruct")

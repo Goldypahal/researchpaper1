@@ -134,8 +134,9 @@ def get_fsm_benchmark_splits(
         seed=seed + 20000, existing_hashes=all_hashes
     )
     
+    ood_seq_len = kwargs.get("ood_seq_len", seq_len)
     ood_data, ood_masks, _ = generate_fsm_samples(
-        fsm=fsm_ood, num_samples=num_ood, seq_len=seq_len,
+        fsm=fsm_ood, num_samples=num_ood, seq_len=ood_seq_len,
         seed=seed + 30000, existing_hashes=set()
     )
     
